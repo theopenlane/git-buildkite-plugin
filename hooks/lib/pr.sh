@@ -37,10 +37,17 @@ check_skip_existing_draft() {
   fi
 }
 
+# source_repo_marker prints the hidden PR body comment that records which
+# source repository opened a PR.
+source_repo_marker() {
+  printf '<!-- buildkite-git-plugin:source=%s -->' "$1"
+}
+
 close_draft_prs() {
   local pr_repo="${BUILDKITE_PLUGIN_GIT_PR_REPO:-$TARGET_REPOSITORY_SLUG}"
   local branch_prefix="${BUILDKITE_PLUGIN_GIT_BRANCH_PREFIX:-automation}"
   local source_repo
+  local source_marker
   local draft_prs=""
   local pr_num=""
   local branch_name=""
@@ -56,13 +63,20 @@ close_draft_prs() {
   close_template="${template_dir}/github/pr-close-comment.md"
   close_without_merge_template="${template_dir}/github/pr-close-without-merge-comment.md"
 
+  if [[ -z "$source_repo" ]]; then
+    warn "close-drafts requested but the source repository is unknown; skipping"
+    return
+  fi
+
+  source_marker="$(source_repo_marker "$source_repo")"
+
   ensure_gh_installed
 
   draft_prs="$(gh pr list \
     --repo "$pr_repo" \
     --state open \
-    --json isDraft,number,headRefName \
-    --jq ".[] | select(.isDraft == true and (.headRefName | startswith(\"${branch_prefix}\"))) | \"\(.number):\(.headRefName)\"")"
+    --json isDraft,number,headRefName,body \
+    --jq ".[] | select(.isDraft == true and (.headRefName | startswith(\"${branch_prefix}\")) and ((.body // \"\") | contains(\"${source_marker}\"))) | \"\(.number):\(.headRefName)\"")"
 
   if [[ -z "$draft_prs" ]]; then
     log "No draft PRs found to close"
@@ -77,7 +91,7 @@ close_draft_prs() {
       source_pr_number="${BASH_REMATCH[1]}"
     fi
 
-    if [[ -n "$source_pr_number" && -n "$source_repo" ]]; then
+    if [[ -n "$source_pr_number" ]]; then
       source_pr_state="$(gh pr view "$source_pr_number" --repo "$source_repo" --json state --jq '.state' 2>/dev/null || echo "")"
 
       if [[ "$source_pr_state" == "OPEN" ]]; then
@@ -102,6 +116,18 @@ close_draft_prs() {
   done <<< "$draft_prs"
 }
 
+# close_draft_prs_if_configured closes superseded draft PRs when close-drafts
+# is enabled. It runs whether or not the build has changes to commit, so a
+# source PR that merges without changing the synced output still has its draft
+# closed.
+close_draft_prs_if_configured() {
+  if ! is_true "${BUILDKITE_PLUGIN_GIT_PR_ENABLED:-true}" || ! is_true "${BUILDKITE_PLUGIN_GIT_PR_CLOSE_DRAFTS:-false}"; then
+    return 0
+  fi
+
+  close_draft_prs
+}
+
 create_or_update_pr() {
   local pr_enabled="${BUILDKITE_PLUGIN_GIT_PR_ENABLED:-true}"
   local pr_repo="${BUILDKITE_PLUGIN_GIT_PR_REPO:-$TARGET_REPOSITORY_SLUG}"
@@ -114,6 +140,7 @@ create_or_update_pr() {
   local existing_pr=""
   local pr_number=""
   local created_output=""
+  local source_repo
   local idx=""
   local var_name=""
   local value=""
@@ -126,16 +153,17 @@ create_or_update_pr() {
 
   ensure_gh_installed
 
-  if is_true "${BUILDKITE_PLUGIN_GIT_PR_CLOSE_DRAFTS:-false}"; then
-    close_draft_prs
-  fi
-
   if [[ -n "$pr_body_file" ]]; then
     pr_body="$(render_template_file "$(resolve_workspace_path "$pr_body_file")" "pr")"
   elif [[ -n "$pr_body" ]]; then
     pr_body="$(render_template_inline "$pr_body" "pr")"
   else
     pr_body="$(default_pr_body)"
+  fi
+
+  source_repo="$(parse_repo_slug "${BUILDKITE_REPO:-}")"
+  if [[ -n "$source_repo" ]]; then
+    pr_body="${pr_body}"$'\n\n'"$(source_repo_marker "$source_repo")"
   fi
 
   pr_title="$(render_template_inline "$pr_title" "pr")"

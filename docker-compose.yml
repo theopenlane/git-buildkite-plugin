@@ -8,12 +8,14 @@ services:
       - hooks/pre-command
       - hooks/command
       - hooks/post-command
+      - hooks/lib/chart.sh
       - hooks/lib/common.sh
       - hooks/lib/git.sh
       - hooks/lib/pr.sh
       - hooks/lib/slack-utils.sh
       - hooks/lib/sync.sh
       - hooks/lib/templates.sh
+      - hooks/lib/workflow.sh
       - scripts/test
     volumes:
       - ".:/plugin:ro"
