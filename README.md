@@ -18,7 +18,7 @@ steps:
   - label: ":yaml: generate and sync config"
     command: task config:ci # generate local config artifacts first
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           execute-phase: post-command # run after step command completes
           repository: git@github.com:theopenlane/openlane-infra.git # target repo to open PR against
           branch: "update-helm-config-${BUILDKITE_BUILD_NUMBER}" # explicit target branch
@@ -70,7 +70,7 @@ steps:
   - label: ":graphql: sync generated files to go-client"
     command: task graphql:generate # generate artifacts in source repo
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           repository: git@github.com:theopenlane/go-client.git # downstream repo
           branch-prefix: sync-go-client
           source-run:
@@ -96,7 +96,7 @@ steps:
   - label: ":book: sync schemas to docs repo and regenerate"
     command: task graphql:schema:export # export schema/assets from source repo
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           repository: git@github.com:theopenlane/docs.git # docs repo target
           branch-prefix: sync-docs
           sync:
@@ -124,7 +124,7 @@ steps:
   - label: ":draft-pull-request: draft chart config PR"
     if: build.pull_request.id != null
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync
@@ -141,12 +141,11 @@ steps:
           chart-docs: true
           pr:
             draft: true
-            title: "🚧 DRAFT: fastlane config from PR #{{SOURCE_PR_NUMBER}}"
             comment-on-source-pr: true
   - label: ":open-pull-request: chart config PR"
     if: build.branch == "main" && build.tag == null
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync
@@ -157,12 +156,11 @@ steps:
           chart-changelog: true
           chart-docs: true
           pr:
-            title: "🤖 Update fastlane chart config (Build #{{BUILD_NUMBER}})"
             close-drafts: true
   - label: ":rocket: chart release PR"
     if: build.tag != null
     plugins:
-      - theopenlane/git#v0.1.6:
+      - theopenlane/git#v0.1.7:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync
@@ -170,9 +168,19 @@ steps:
           branch: "fastlane-release-${BUILDKITE_TAG}"
           chart-version-env: BUILDKITE_TAG
           chart-docs: true
-          pr:
-            title: "🚀 Release fastlane ${BUILDKITE_TAG}"
 ```
+
+None of the steps set a commit message, PR title, PR body or source PR comment: under `preset: helm-sync` the plugin picks them from its bundled templates.
+
+| Step | Selected when | PR title | PR body | Commit message |
+| --- | --- | --- | --- | --- |
+| Release | `chart-version-env` names a non-empty variable | `🚀 Release <chart> <tag>` | `release-pr.md` | `release-commit.md` |
+| Draft | `pr.draft: true` | `🚧 DRAFT: <chart> chart update from PR #<number>` | `draft-pr.md` | `draft-commit.md` |
+| Update | any other `helm-sync` step | `🤖 Update <chart> chart (Build #<number>)` | `helm-update-pr.md` | `post-merge-commit.md` |
+
+A draft step that sets `comment-on-source-pr` comments with `core-pr-link-comment.md`. Without the preset the plugin keeps its generic title, `default-pr.md` body and one-line commit message.
+
+Setting `commit-message`, `pr.title`, `pr.body`, `pr.body-file`, `pr.source-comment` or `pr.source-comment-file` overrides the matching default. `pr.body-file` and `pr.source-comment-file` are looked up in the source repository first and then in the plugin, so `body-file: templates/github/release-pr.md` uses the bundled template without copying it. Templates can use `{{CHART_NAME}}` and, on release steps, `{{RELEASE_TAG}}`.
 
 ## Hook Behavior
 
@@ -292,7 +300,7 @@ List of sync operations.
 Explicit pathspecs for `git add -A`. Defaults to all changes.
 
 ### commit-message (optional)
-Commit message template.
+Commit message template. Defaults to a bundled template under `preset: helm-sync`, see the table above.
 
 ### commit-signoff / commit-gpg-sign (optional)
 Enable `--signoff` and/or `--gpg-sign` on commit.

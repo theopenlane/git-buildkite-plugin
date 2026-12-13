@@ -35,6 +35,102 @@ get_template_dir() {
   echo "${script_dir}/../../templates"
 }
 
+# resolve_template_path resolves a template file against the source workspace
+# and falls back to the plugin's own directory, so a bundled template can be
+# named as templates/github/<file>.
+resolve_template_path() {
+  local path="$1"
+  local workspace_path
+  local plugin_path
+
+  workspace_path="$(resolve_workspace_path "$path")"
+  plugin_path="$(get_template_dir)/../${path}"
+
+  if [[ ! -f "$workspace_path" && -f "$plugin_path" ]]; then
+    printf '%s' "$plugin_path"
+    return
+  fi
+
+  printf '%s' "$workspace_path"
+}
+
+# automation_kind prints which set of bundled defaults applies to this step:
+# release, draft or update under the helm-sync preset, default otherwise.
+automation_kind() {
+  local version_env="${BUILDKITE_PLUGIN_GIT_CHART_VERSION_ENV:-}"
+
+  if [[ "$(plugin_preset)" != "helm-sync" ]]; then
+    printf 'default'
+    return
+  fi
+
+  if [[ -n "$version_env" && -n "${!version_env:-}" ]]; then
+    printf 'release'
+    return
+  fi
+
+  if is_true "${BUILDKITE_PLUGIN_GIT_PR_DRAFT:-false}"; then
+    printf 'draft'
+    return
+  fi
+
+  printf 'update'
+}
+
+# default_pr_title prints the unrendered PR title used when pr.title is unset.
+default_pr_title() {
+  case "$(automation_kind)" in
+    release) printf '🚀 Release {{CHART_NAME}} {{RELEASE_TAG}}' ;;
+    draft)   printf '🚧 DRAFT: {{CHART_NAME}} chart update from PR #{{SOURCE_PR_NUMBER}}' ;;
+    update)  printf '🤖 Update {{CHART_NAME}} chart (Build #{{BUILD_NUMBER}})' ;;
+    *)       printf 'Automated update from Buildkite build #%s' "${BUILDKITE_BUILD_NUMBER:-unknown}" ;;
+  esac
+}
+
+# default_pr_body renders the bundled PR body used when neither pr.body nor
+# pr.body-file is set.
+default_pr_body() {
+  local template_name="default-pr.md"
+
+  case "$(automation_kind)" in
+    release) template_name="release-pr.md" ;;
+    draft)   template_name="draft-pr.md" ;;
+    update)  template_name="helm-update-pr.md" ;;
+  esac
+
+  render_template_file "$(get_template_dir)/github/${template_name}" "pr"
+}
+
+# default_commit_message renders the commit message used when commit-message
+# is unset.
+default_commit_message() {
+  local template_name=""
+
+  case "$(automation_kind)" in
+    release) template_name="release-commit.md" ;;
+    draft)   template_name="draft-commit.md" ;;
+    update)  template_name="post-merge-commit.md" ;;
+  esac
+
+  if [[ -z "$template_name" ]]; then
+    printf 'chore: automated update from Buildkite build #%s' "${BUILDKITE_BUILD_NUMBER:-unknown}"
+    return
+  fi
+
+  render_template_file "$(get_template_dir)/github/${template_name}" "pr"
+}
+
+# default_source_comment prints the unrendered source PR comment used when
+# neither pr.source-comment nor pr.source-comment-file is set.
+default_source_comment() {
+  if [[ "$(automation_kind)" == "draft" ]]; then
+    cat "$(get_template_dir)/github/core-pr-link-comment.md"
+    return
+  fi
+
+  printf 'Automated downstream PR created: {{TARGET_PR_URL}}'
+}
+
 build_template_args() {
   local scope="$1"
   local key=""
@@ -46,6 +142,7 @@ build_template_args() {
   local source_pr_url=""
   local source_commit_url=""
   local source_link=""
+  local version_env="${BUILDKITE_PLUGIN_GIT_CHART_VERSION_ENV:-}"
 
   source_commit_short="${source_commit:0:8}"
   source_repo_slug="$(parse_repo_slug "${BUILDKITE_REPO:-}")"
@@ -105,6 +202,15 @@ build_template_args() {
       key="${key#"${PLUGIN_PREFIX}SLACK_VARS_"}"
       TEMPLATE_ARGS+=("${key}=${value}")
     done < <(env | grep "^${PLUGIN_PREFIX}SLACK_VARS_" || true)
+  fi
+
+  # Appended last so template-vars of the same name take precedence.
+  if [[ -n "${BUILDKITE_PLUGIN_GIT_CHART_NAME:-}" ]]; then
+    TEMPLATE_ARGS+=("CHART_NAME=${BUILDKITE_PLUGIN_GIT_CHART_NAME}")
+  fi
+
+  if [[ -n "$version_env" && -n "${!version_env:-}" ]]; then
+    TEMPLATE_ARGS+=("RELEASE_TAG=${!version_env}")
   fi
 }
 
