@@ -2,12 +2,6 @@
 
 PLUGIN_PREFIX="${PLUGIN_PREFIX:-BUILDKITE_PLUGIN_GIT_}"
 
-default_pr_body() {
-  local template_file
-  template_file="$(get_template_dir)/github/default-pr.md"
-  render_template_file "$template_file" "pr"
-}
-
 # check_skip_existing_draft exits the hook early (exit 0) when a draft PR
 # already exists for the current source PR. This prevents duplicate PRs and
 # re-comments on the source PR when a PR build is retried.
@@ -132,7 +126,7 @@ create_or_update_pr() {
   local pr_enabled="${BUILDKITE_PLUGIN_GIT_PR_ENABLED:-true}"
   local pr_repo="${BUILDKITE_PLUGIN_GIT_PR_REPO:-$TARGET_REPOSITORY_SLUG}"
   local pr_base="${BUILDKITE_PLUGIN_GIT_PR_BASE:-$TARGET_BASE_BRANCH}"
-  local pr_title="${BUILDKITE_PLUGIN_GIT_PR_TITLE:-Automated update from Buildkite build #${BUILDKITE_BUILD_NUMBER:-unknown}}"
+  local pr_title="${BUILDKITE_PLUGIN_GIT_PR_TITLE:-$(default_pr_title)}"
   local pr_body="${BUILDKITE_PLUGIN_GIT_PR_BODY:-}"
   local pr_body_file="${BUILDKITE_PLUGIN_GIT_PR_BODY_FILE:-}"
   local pr_draft="${BUILDKITE_PLUGIN_GIT_PR_DRAFT:-false}"
@@ -154,7 +148,7 @@ create_or_update_pr() {
   ensure_gh_installed
 
   if [[ -n "$pr_body_file" ]]; then
-    pr_body="$(render_template_file "$(resolve_workspace_path "$pr_body_file")" "pr")"
+    pr_body="$(render_template_file "$(resolve_template_path "$pr_body_file")" "pr")"
   elif [[ -n "$pr_body" ]]; then
     pr_body="$(render_template_inline "$pr_body" "pr")"
   else
@@ -247,11 +241,11 @@ comment_on_source_pr_if_configured() {
   fi
 
   if [[ -n "$comment_file" ]]; then
-    comment_body="$(render_template_file "$(resolve_workspace_path "$comment_file")" "pr")"
+    comment_body="$(render_template_file "$(resolve_template_path "$comment_file")" "pr")"
   fi
 
   if [[ -z "$comment_body" ]]; then
-    comment_body="Automated downstream PR created: {{TARGET_PR_URL}}"
+    comment_body="$(default_source_comment)"
   fi
 
   comment_body="$(render_template_inline "$comment_body" "pr")"

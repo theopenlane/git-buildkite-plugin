@@ -98,6 +98,7 @@ setup() {
   assert_success
   assert_output --partial "Synced <env:MERGE_FRAGMENT> -> config/values.yaml (merge-yaml)"
   assert_output --partial "Automation complete"
+  [ ! -e "$BUILDKITE_PLUGIN_GIT_CLONE_PATH/.git-buildkite-plugin" ]
 
   unstub git
   unstub yq
@@ -146,7 +147,7 @@ YAML
     "add -A . : echo add-all" \
     "diff --cached --quiet : exit 1" \
     "diff --cached --name-only : echo charts/openlane/values.yaml" \
-    "commit -m \"chore: automated update from Buildkite build #99\" : echo commit" \
+    "commit -m * : echo \"commit: \$3\"" \
     "push origin sync-99 : echo push"
 
   stub yq \
@@ -159,6 +160,7 @@ YAML
   run "$HOOK"
 
   assert_success
+  assert_output --partial "commit: chore: finalize config changes after merge"
   assert_output --partial "Synced config/helm-values.yaml -> charts/openlane/values.yaml (merge-yaml)"
   assert_output --partial "Automation complete"
 

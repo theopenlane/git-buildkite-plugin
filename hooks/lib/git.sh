@@ -162,12 +162,16 @@ collect_change_summary() {
 }
 
 commit_changes() {
-  local message="${BUILDKITE_PLUGIN_GIT_COMMIT_MESSAGE:-chore: automated update from Buildkite build #${BUILDKITE_BUILD_NUMBER:-unknown}}"
+  local message="${BUILDKITE_PLUGIN_GIT_COMMIT_MESSAGE:-}"
   local signoff="${BUILDKITE_PLUGIN_GIT_COMMIT_SIGNOFF:-false}"
   local gpg_sign="${BUILDKITE_PLUGIN_GIT_COMMIT_GPG_SIGN:-false}"
   local args=()
 
-  message="$(render_template_inline "$message" "pr")"
+  if [[ -n "$message" ]]; then
+    message="$(render_template_inline "$message" "pr")"
+  else
+    message="$(default_commit_message)"
+  fi
 
   args=(commit -m "$message")
   if is_true "$signoff"; then

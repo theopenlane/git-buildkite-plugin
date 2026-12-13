@@ -210,10 +210,13 @@ merge_yaml_entry() {
   fi
 
   if ! prepare_merge_fragment "$sync_idx" "$src" "$merge_source_path" "$merge_source_env" "$required_mode" "$fragment_file"; then
+    rm -rf "$work_tmp"
     return 1
   fi
 
   yq e -i "${merge_target_path} = load(\"${fragment_file}\")" "$dest"
+
+  rm -rf "$work_tmp"
 
   for delete_idx in $(list_scalar_indexes "$delete_prefix"); do
     delete_var="${delete_prefix}_${delete_idx}"
