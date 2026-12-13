@@ -1,4 +1,4 @@
-[![Build status](https://badge.buildkite.com/94e57088306f043a00125ea68929d2a132149eae01de98bd71.svg)](https://buildkite.com/theopenlane/git-buildkite-plugin)
+[![Build status](https://badge.buildkite.com/94e57088306f043a00125ea68929d2a132149eae01de98bd71.svg)](https://buildkite.com/theopenlane/git-buildkite-plugin?branch=main)
 
 # git
 
