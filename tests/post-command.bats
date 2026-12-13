@@ -359,6 +359,119 @@ SCRIPT
   grep -q "pr comment 55 --repo theopenlane/openlane-infra" "$GH_CALLS_FILE"
   grep -q "pr close 55 --repo theopenlane/openlane-infra" "$GH_CALLS_FILE"
   grep -q "api repos/theopenlane/openlane-infra/git/refs/heads/automation-pr-42" "$GH_CALLS_FILE"
+  grep -q "pr list .*isDraft.*buildkite-git-plugin:source=theopenlane/core" "$GH_CALLS_FILE"
+  grep -qx -- "<!-- buildkite-git-plugin:source=theopenlane/core -->" "$GH_CALLS_FILE"
+
+  unstub git
+}
+
+@test "closes merged draft PRs when the build has no changes" {
+  export BUILDKITE_PLUGIN_GIT_REPOSITORY="git@github.com:theopenlane/openlane-infra.git"
+  export BUILDKITE_PLUGIN_GIT_BASE_BRANCH="main"
+  export BUILDKITE_PLUGIN_GIT_BRANCH="sync-99"
+  export BUILDKITE_PLUGIN_GIT_CLONE_PATH="$BATS_TEST_TMPDIR/target-close-drafts-no-change"
+  export BUILDKITE_PLUGIN_GIT_CLEANUP=false
+  export BUILDKITE_PLUGIN_GIT_SYNC_0_FROM="output.txt"
+  export BUILDKITE_PLUGIN_GIT_SYNC_0_TO="config/output.txt"
+  export BUILDKITE_PLUGIN_GIT_PR_ENABLED=true
+  export BUILDKITE_PLUGIN_GIT_PR_REPO="theopenlane/openlane-infra"
+  export BUILDKITE_PLUGIN_GIT_PR_CLOSE_DRAFTS=true
+  export BUILDKITE_PLUGIN_GIT_BRANCH_PREFIX="automation"
+  export BUILDKITE_REPO="git@github.com:theopenlane/core.git"
+  export GH_CALLS_FILE="$BATS_TEST_TMPDIR/gh-close-no-change-calls.log"
+
+  fake_bin="$BATS_TEST_TMPDIR/bin-close-no-change"
+  mkdir -p "$fake_bin"
+  cat > "$fake_bin/gh" <<'SCRIPT'
+#!/bin/sh
+echo "$*" >> "$GH_CALLS_FILE"
+
+if [ "$1" = "pr" ] && [ "$2" = "list" ] && echo "$*" | grep -q "isDraft"; then
+  echo "55:automation-pr-42"
+  exit 0
+fi
+
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$3" = "42" ]; then
+  echo "MERGED"
+  exit 0
+fi
+
+if [ "$1" = "pr" ] && { [ "$2" = "comment" ] || [ "$2" = "close" ]; }; then
+  exit 0
+fi
+
+if [ "$1" = "api" ]; then
+  exit 0
+fi
+
+exit 1
+SCRIPT
+  chmod +x "$fake_bin/gh"
+  export PATH="$fake_bin:$PATH"
+
+  stub git \
+    "clone \"$BUILDKITE_PLUGIN_GIT_REPOSITORY\" \"$BUILDKITE_PLUGIN_GIT_CLONE_PATH\" : mkdir -p '$BUILDKITE_PLUGIN_GIT_CLONE_PATH'; echo clone" \
+    "ls-remote --exit-code --heads origin sync-99 : exit 2" \
+    "fetch origin main : echo fetch" \
+    "show-ref --verify --quiet refs/remotes/origin/main : exit 1" \
+    "show-ref --verify --quiet refs/heads/main : exit 1" \
+    "checkout -b sync-99 : echo checkout" \
+    "add -A config/output.txt : echo add-sync" \
+    "add -A . : echo add-all" \
+    "diff --cached --quiet : exit 0"
+
+  run "$HOOK"
+
+  assert_success
+  assert_output --partial "No staged changes detected"
+  assert_output --partial "Closed draft PR #55 (branch: automation-pr-42)"
+  grep -q "pr close 55 --repo theopenlane/openlane-infra" "$GH_CALLS_FILE"
+  ! grep -q "pr create" "$GH_CALLS_FILE"
+
+  unstub git
+}
+
+@test "skips closing draft PRs when the source repository is unknown" {
+  export BUILDKITE_PLUGIN_GIT_REPOSITORY="git@github.com:theopenlane/openlane-infra.git"
+  export BUILDKITE_PLUGIN_GIT_BASE_BRANCH="main"
+  export BUILDKITE_PLUGIN_GIT_BRANCH="sync-99"
+  export BUILDKITE_PLUGIN_GIT_CLONE_PATH="$BATS_TEST_TMPDIR/target-close-drafts-no-source"
+  export BUILDKITE_PLUGIN_GIT_CLEANUP=false
+  export BUILDKITE_PLUGIN_GIT_SYNC_0_FROM="output.txt"
+  export BUILDKITE_PLUGIN_GIT_SYNC_0_TO="config/output.txt"
+  export BUILDKITE_PLUGIN_GIT_PR_ENABLED=true
+  export BUILDKITE_PLUGIN_GIT_PR_REPO="theopenlane/openlane-infra"
+  export BUILDKITE_PLUGIN_GIT_PR_CLOSE_DRAFTS=true
+  export BUILDKITE_PLUGIN_GIT_BRANCH_PREFIX="automation"
+  unset BUILDKITE_REPO
+  export GH_CALLS_FILE="$BATS_TEST_TMPDIR/gh-close-no-source-calls.log"
+
+  fake_bin="$BATS_TEST_TMPDIR/bin-close-no-source"
+  mkdir -p "$fake_bin"
+  cat > "$fake_bin/gh" <<'SCRIPT'
+#!/bin/sh
+echo "$*" >> "$GH_CALLS_FILE"
+exit 1
+SCRIPT
+  chmod +x "$fake_bin/gh"
+  export PATH="$fake_bin:$PATH"
+
+  stub git \
+    "clone \"$BUILDKITE_PLUGIN_GIT_REPOSITORY\" \"$BUILDKITE_PLUGIN_GIT_CLONE_PATH\" : mkdir -p '$BUILDKITE_PLUGIN_GIT_CLONE_PATH'; echo clone" \
+    "ls-remote --exit-code --heads origin sync-99 : exit 2" \
+    "fetch origin main : echo fetch" \
+    "show-ref --verify --quiet refs/remotes/origin/main : exit 1" \
+    "show-ref --verify --quiet refs/heads/main : exit 1" \
+    "checkout -b sync-99 : echo checkout" \
+    "add -A config/output.txt : echo add-sync" \
+    "add -A . : echo add-all" \
+    "diff --cached --quiet : exit 0"
+
+  run "$HOOK"
+
+  assert_success
+  assert_output --partial "source repository is unknown"
+  [ ! -e "$GH_CALLS_FILE" ]
 
   unstub git
 }

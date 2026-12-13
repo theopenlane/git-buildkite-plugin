@@ -18,7 +18,7 @@ steps:
   - label: ":yaml: generate and sync config"
     command: task config:ci # generate local config artifacts first
     plugins:
-      - theopenlane/git#v0.1.5:
+      - theopenlane/git#v0.1.6:
           execute-phase: post-command # run after step command completes
           repository: git@github.com:theopenlane/openlane-infra.git # target repo to open PR against
           branch: "update-helm-config-${BUILDKITE_BUILD_NUMBER}" # explicit target branch
@@ -70,7 +70,7 @@ steps:
   - label: ":graphql: sync generated files to go-client"
     command: task graphql:generate # generate artifacts in source repo
     plugins:
-      - theopenlane/git#v0.1.5:
+      - theopenlane/git#v0.1.6:
           repository: git@github.com:theopenlane/go-client.git # downstream repo
           branch-prefix: sync-go-client
           source-run:
@@ -96,7 +96,7 @@ steps:
   - label: ":book: sync schemas to docs repo and regenerate"
     command: task graphql:schema:export # export schema/assets from source repo
     plugins:
-      - theopenlane/git#v0.1.5:
+      - theopenlane/git#v0.1.6:
           repository: git@github.com:theopenlane/docs.git # docs repo target
           branch-prefix: sync-docs
           sync:
@@ -115,6 +115,63 @@ steps:
           commit-message: "docs: refresh graphql schema and examples (#{{BUILD_NUMBER}})"
           pr:
             title: "Docs refresh from core GraphQL schema (Build #{{BUILD_NUMBER}})"
+```
+
+A service that generates its chart config can cover the whole flow with three steps: a draft PR from its pull requests, a PR from `main` that also closes the drafts, and a release PR from a tag.
+
+```yml
+steps:
+  - label: ":draft-pull-request: draft chart config PR"
+    if: build.pull_request.id != null
+    plugins:
+      - theopenlane/git#v0.1.6:
+          execute-phase: command
+          repository: theopenlane/openlane-infra
+          preset: helm-sync
+          chart-name: fastlane
+          branch-prefix: fastlane-config # PR builds get the branch fastlane-config-pr-<number>
+          sync: &chart-sync
+            - from: helm/values.yaml
+              to: values.yaml
+              merge-target-path: .config
+              merge-source-path: .config
+            - from: helm/templates
+              to: templates
+              type: dir
+          chart-docs: true
+          pr:
+            draft: true
+            title: "🚧 DRAFT: fastlane config from PR #{{SOURCE_PR_NUMBER}}"
+            comment-on-source-pr: true
+  - label: ":open-pull-request: chart config PR"
+    if: build.branch == "main" && build.tag == null
+    plugins:
+      - theopenlane/git#v0.1.6:
+          execute-phase: command
+          repository: theopenlane/openlane-infra
+          preset: helm-sync
+          chart-name: fastlane
+          branch-prefix: fastlane-config
+          sync: *chart-sync
+          chart-version-bump: patch
+          chart-changelog: true
+          chart-docs: true
+          pr:
+            title: "🤖 Update fastlane chart config (Build #{{BUILD_NUMBER}})"
+            close-drafts: true
+  - label: ":rocket: chart release PR"
+    if: build.tag != null
+    plugins:
+      - theopenlane/git#v0.1.6:
+          execute-phase: command
+          repository: theopenlane/openlane-infra
+          preset: helm-sync
+          chart-name: fastlane
+          branch: "fastlane-release-${BUILDKITE_TAG}"
+          chart-version-env: BUILDKITE_TAG
+          chart-docs: true
+          pr:
+            title: "🚀 Release fastlane ${BUILDKITE_TAG}"
 ```
 
 ## Hook Behavior
@@ -153,6 +210,18 @@ Base branch used when creating a new working branch.
 
 ### chart-name (optional)
 Used by `preset: helm-sync` to derive default `target-root`.
+
+### chart-version-env (optional)
+Name of an env var holding a release tag. `vX.Y.Z` sets the chart `version` to `X.Y.Z` and `appVersion` to the tag.
+
+### chart-version-bump (optional)
+`major`, `minor`, or `patch`. Increments that segment of the chart `version` when the build has changes to commit. Skipped when `chart-version-env` set the version.
+
+### chart-changelog (optional, default `false`)
+Adds an entry for the chart version to `CHANGELOG.md` in the chart directory when the build has changes to commit, listing the changed files and the source build.
+
+### chart-docs (optional, default `false`)
+Runs `task docs` in the chart directory when the build has changes to commit.
 
 ### source-root / target-root (optional)
 Prefix applied to relative `sync.from` / `sync.to` values.
@@ -235,7 +304,11 @@ Push with `--force-with-lease`.
 Fail build when no staged changes were detected.
 
 ### pr.* (optional)
-PR settings (`enabled`, `repo`, `base`, `title`, `body`, `body-file`, `draft`, `update-existing`, `labels`, `reviewers`, `assignees`, source PR linking options).
+PR settings (`enabled`, `repo`, `base`, `title`, `body`, `body-file`, `draft`, `update-existing`, `close-drafts`, `skip-if-draft-exists`, `labels`, `reviewers`, `assignees`, source PR linking options).
+
+`close-drafts` closes open draft PRs whose branch starts with `branch-prefix` once their source PR (the `pr-<number>` in the branch name) is merged or closed. It runs on every build of the step, whether or not that build has changes to commit.
+
+Every PR the plugin opens or updates carries a hidden `<!-- buildkite-git-plugin:source=<org>/<repo> -->` comment in its body naming the source repository. `close-drafts` only closes drafts carrying the marker of the repository running the build, so several source repositories can target the same repository without closing each other's drafts.
 
 ### slack.* (optional)
 Slack settings (`enabled`, `webhook-env`, `template-file`, `template-inline`, `notify-on-no-changes`, `fail-on-error`).

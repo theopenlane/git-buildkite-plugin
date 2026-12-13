@@ -49,6 +49,9 @@ setup() {
   unset BUILDKITE_PLUGIN_GIT_TARGET_ROOT || true
   unset BUILDKITE_PLUGIN_GIT_CHART_VERSION_ENV || true
   unset BUILDKITE_PLUGIN_GIT_CHART_DOCS || true
+  unset BUILDKITE_PLUGIN_GIT_CHART_VERSION_BUMP || true
+  unset BUILDKITE_PLUGIN_GIT_CHART_CHANGELOG || true
+  unset CHART_VERSION_UPDATED || true
 }
 
 # --- update_chart_version ---
@@ -166,6 +169,101 @@ setup() {
   update_chart_version
 
   grep -q 'add charts/myapp/Chart.yaml' "$BATS_TEST_TMPDIR/git_calls"
+}
+
+# --- bump_chart_version ---
+
+@test "bump_chart_version: no-op when chart-version-bump is not set" {
+  _setup_chart_yaml "1.2.3"
+
+  run bump_chart_version
+
+  [ "$status" -eq 0 ]
+  [[ "$(_read_chart_yaml)" == *"version: 1.2.3"* ]]
+}
+
+@test "bump_chart_version: increments the patch segment" {
+  _setup_chart_yaml "1.2.3"
+  export BUILDKITE_PLUGIN_GIT_CHART_VERSION_BUMP=patch
+
+  run bump_chart_version
+
+  [ "$status" -eq 0 ]
+  [[ "$(_read_chart_yaml)" == *"version: 1.2.4"* ]]
+}
+
+@test "bump_chart_version: increments the minor segment and resets patch" {
+  _setup_chart_yaml "1.2.3"
+  export BUILDKITE_PLUGIN_GIT_CHART_VERSION_BUMP=minor
+
+  run bump_chart_version
+
+  [ "$status" -eq 0 ]
+  [[ "$(_read_chart_yaml)" == *"version: 1.3.0"* ]]
+}
+
+@test "bump_chart_version: skipped when chart-version-env set the version" {
+  _setup_chart_yaml "1.2.3"
+  export BUILDKITE_PLUGIN_GIT_CHART_VERSION_BUMP=patch
+  export BUILDKITE_PLUGIN_GIT_CHART_VERSION_ENV=MY_TAG
+  export MY_TAG=v2.0.0
+
+  update_chart_version
+  bump_chart_version
+
+  [[ "$(_read_chart_yaml)" == *"version: 2.0.0"* ]]
+}
+
+@test "bump_chart_version: fails on an unknown segment" {
+  _setup_chart_yaml "1.2.3"
+  export BUILDKITE_PLUGIN_GIT_CHART_VERSION_BUMP=huge
+
+  run bump_chart_version
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"chart-version-bump must be"* ]]
+}
+
+# --- update_chart_changelog ---
+
+@test "update_chart_changelog: no-op when chart-changelog is not set" {
+  _setup_chart_yaml "1.2.3"
+
+  run update_chart_changelog
+
+  [ "$status" -eq 0 ]
+  [ ! -f "$TARGET_WORKDIR/charts/myapp/CHANGELOG.md" ]
+}
+
+@test "update_chart_changelog: creates the changelog with the staged files" {
+  _setup_chart_yaml "1.2.4"
+  export BUILDKITE_PLUGIN_GIT_CHART_CHANGELOG=true
+  export BUILDKITE_BUILD_NUMBER=42
+  export BUILDKITE_COMMIT=abcdef1234567890
+  printf '#!/usr/bin/env bash\nif [ "$1" = "diff" ]; then echo charts/myapp/values.yaml; fi\n' > "$_STUB_BIN/git"
+
+  run update_chart_changelog
+
+  [ "$status" -eq 0 ]
+  changelog="$(cat "$TARGET_WORKDIR/charts/myapp/CHANGELOG.md")"
+  [[ "$changelog" == "# Changelog"* ]]
+  [[ "$changelog" == *"## [1.2.4] - "* ]]
+  [[ "$changelog" == *"- charts/myapp/values.yaml"* ]]
+  [[ "$changelog" == *"- Build Number: 42"* ]]
+  [[ "$changelog" == *"- Source Commit: abcdef12"* ]]
+}
+
+@test "update_chart_changelog: puts the new entry above existing entries" {
+  _setup_chart_yaml "1.2.4"
+  export BUILDKITE_PLUGIN_GIT_CHART_CHANGELOG=true
+  printf '# Changelog\n\n## [1.2.3] - 2026-01-01\n' > "$TARGET_WORKDIR/charts/myapp/CHANGELOG.md"
+
+  run update_chart_changelog
+
+  [ "$status" -eq 0 ]
+  changelog="$(cat "$TARGET_WORKDIR/charts/myapp/CHANGELOG.md")"
+  [[ "$changelog" == "# Changelog"* ]]
+  [[ "$changelog" == *"## [1.2.4]"*"## [1.2.3]"* ]]
 }
 
 # --- generate_chart_docs ---

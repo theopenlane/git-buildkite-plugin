@@ -32,6 +32,14 @@ configuration:
       type: string
     chart-version-env:
       type: string
+    chart-version-bump:
+      type: string
+      enum:
+        - major
+        - minor
+        - patch
+    chart-changelog:
+      type: boolean
     chart-docs:
       type: boolean
     source-root:
