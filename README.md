@@ -18,7 +18,7 @@ steps:
   - label: ":yaml: generate and sync config"
     command: task config:ci # generate local config artifacts first
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           execute-phase: post-command # run after step command completes
           repository: git@github.com:theopenlane/openlane-infra.git # target repo to open PR against
           branch: "update-helm-config-${BUILDKITE_BUILD_NUMBER}" # explicit target branch
@@ -70,7 +70,7 @@ steps:
   - label: ":graphql: sync generated files to go-client"
     command: task graphql:generate # generate artifacts in source repo
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           repository: git@github.com:theopenlane/go-client.git # downstream repo
           branch-prefix: sync-go-client
           source-run:
@@ -96,7 +96,7 @@ steps:
   - label: ":book: sync schemas to docs repo and regenerate"
     command: task graphql:schema:export # export schema/assets from source repo
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           repository: git@github.com:theopenlane/docs.git # docs repo target
           branch-prefix: sync-docs
           sync:
@@ -124,7 +124,7 @@ steps:
   - label: ":draft-pull-request: draft chart config PR"
     if: build.pull_request.id != null
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync
@@ -145,7 +145,7 @@ steps:
   - label: ":open-pull-request: chart config PR"
     if: build.branch == "main" && build.tag == null
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync
@@ -160,7 +160,7 @@ steps:
   - label: ":rocket: chart release PR"
     if: build.tag != null
     plugins:
-      - theopenlane/git#v0.1.7:
+      - theopenlane/git#v0.1.9:
           execute-phase: command
           repository: theopenlane/openlane-infra
           preset: helm-sync

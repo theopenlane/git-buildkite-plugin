@@ -44,6 +44,17 @@ tasks:
       - task: test
       - task: lint
 
+  bump-version:
+    desc: set the plugin version in the README examples, run before tagging a release (VERSION=vX.Y.Z)
+    requires:
+      vars: [VERSION]
+    preconditions:
+      - sh: echo "{{.VERSION}}" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'
+        msg: "VERSION must look like v1.2.3"
+    cmds:
+      - sed -i.bak -E 's|theopenlane/git#v[0-9.]+:|theopenlane/git#{{.VERSION}}:|g' README.md
+      - rm README.md.bak
+
   precommit-full:
     desc: Lint the project against all files
     cmds:

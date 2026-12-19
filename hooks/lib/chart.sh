@@ -169,7 +169,7 @@ _ensure_task_installed() {
 }
 
 # _ensure_helm_docs_installed installs helm-docs via go install if it is not
-# already on PATH. Returns 1 if go is not available.
+# already on PATH. Returns 1 if go is not available or the install fails.
 _ensure_helm_docs_installed() {
   if command -v helm-docs >/dev/null 2>&1; then
     return 0
@@ -181,7 +181,11 @@ _ensure_helm_docs_installed() {
   fi
 
   log "Installing helm-docs via go install"
-  go install github.com/norwoodj/helm-docs/cmd/helm-docs@latest
+  go install github.com/norwoodj/helm-docs/cmd/helm-docs@latest || return 1
+
+  # go install does not add its bin directory to PATH
+  PATH="$(go env GOPATH)/bin:${PATH}"
+  export PATH
 }
 
 # generate_chart_docs generates Helm documentation by running "task docs" in

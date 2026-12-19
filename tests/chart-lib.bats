@@ -373,16 +373,36 @@ setup() {
   ! [[ "$output" == *"Installing helm-docs"* ]]
 }
 
-@test "_ensure_helm_docs_installed: installs via go install when go is available" {
+@test "_ensure_helm_docs_installed: installs via go install and adds the go bin directory to PATH" {
+  rm -f "$_STUB_BIN/helm-docs"
+  export STUB_GOPATH="$BATS_TEST_TMPDIR/go"
+
+  cat > "$_STUB_BIN/go" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "env" ]]; then
+  echo "$STUB_GOPATH"
+  exit 0
+fi
+mkdir -p "$STUB_GOPATH/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB_GOPATH/bin/helm-docs"
+chmod +x "$STUB_GOPATH/bin/helm-docs"
+EOF
+  chmod +x "$_STUB_BIN/go"
+
+  _ensure_helm_docs_installed
+
+  [ "$(command -v helm-docs)" = "$STUB_GOPATH/bin/helm-docs" ]
+}
+
+@test "_ensure_helm_docs_installed: returns failure when go install fails" {
   rm -f "$_STUB_BIN/helm-docs"
 
-  printf '#!/usr/bin/env bash\necho "go $*"\nexit 0\n' > "$_STUB_BIN/go"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$_STUB_BIN/go"
   chmod +x "$_STUB_BIN/go"
 
   run _ensure_helm_docs_installed
 
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Installing helm-docs via go install"* ]]
+  [ "$status" -ne 0 ]
 }
 
 @test "_ensure_helm_docs_installed: returns failure when go is not available" {
